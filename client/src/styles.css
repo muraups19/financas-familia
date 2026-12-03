@@ -379,6 +379,9 @@ tr:hover .row-actions { opacity: 1; }
 .auth-card { width: min(420px, 100%); padding: 30px; }
 .auth-card h1 { font-size: 24px; margin: 18px 0 4px; }
 .auth-card p { color: var(--text-3); margin: 0 0 20px; }
+.notice { padding: 12px 14px; border-radius: 12px; background: var(--accent-soft, rgba(47,107,255,.12)); color: var(--text); margin-bottom: 14px; }
+.auth-card .segmented { margin-bottom: 16px; width: 100%; }
+.invite-code { font: 600 24px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .2em; padding: 14px; text-align: center; border-radius: 12px; background: var(--surface-2, rgba(127,127,127,.08)); user-select: all; }
 
 /* mobile */
 .tabbar, .mobile-top { display: none; }

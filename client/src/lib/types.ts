@@ -1,6 +1,6 @@
 import type { InvoiceStatus } from '../../../shared/billing.ts';
 
-export interface User { id: number; householdId: number; email: string; name: string; householdName: string }
+export interface User { id: string; email: string; name: string; householdName: string }
 export interface Person { id: number; name: string; avatar: string | null; color: string; description: string | null; active: boolean; ownedAccounts: number; usedAccounts: number }
 export interface Category { id: number; name: string; kind: 'income' | 'expense'; color: string; icon: string | null; active: boolean }
 export interface Account {

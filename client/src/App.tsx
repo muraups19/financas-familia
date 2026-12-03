@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
-import { GET, POST, setUnauthorizedHandler } from './lib/api.ts';
+import { setUnauthorizedHandler } from './lib/api.ts';
 import type { User } from './lib/types.ts';
+import { getConfig, sb } from './lib/supabase.ts';
+import { resolveAuth, type AuthState } from './lib/auth.ts';
 import { StoreProvider, useStore } from './lib/store.tsx';
 import { ToastProvider } from './lib/toast.tsx';
 import { EntryProvider, useEntry } from './lib/entry.tsx';
 import { useRoute, navigate } from './lib/router.ts';
 import { Icon } from './components/Icon.tsx';
 import { Spinner, Sheet, ErrorBox, Button } from './components/ui.tsx';
-import { AuthPage } from './pages/Auth.tsx';
+import { AuthPage, OnboardingPage, ConfigPage } from './pages/Auth.tsx';
 import { DashboardPage } from './pages/Dashboard.tsx';
 import { MovementsPage } from './pages/Movements.tsx';
 import { AccountsPage } from './pages/Accounts.tsx';
@@ -28,21 +30,29 @@ const NAV = [
 ];
 
 export function App() {
-  const [auth, setAuth] = useState<{ user: User | null; signupAllowed: boolean } | null>(null);
-  const [failed, setFailed] = useState(false);
-  const load = () => GET<{ user: User | null; signupAllowed: boolean }>('/api/auth/me').then((r) => { setAuth(r); setFailed(false); }).catch(() => setFailed(true));
+  const [configured, setConfigured] = useState(() => getConfig() !== null);
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const load = () => resolveAuth().then((r) => { setAuth(r); setFailed(null); }).catch((e: Error) => setFailed(e.message));
   useEffect(() => {
+    if (!configured) return;
     void load();
-    setUnauthorizedHandler(() => setAuth((a) => (a ? { ...a, user: null } : a)));
-  }, []);
-  if (failed) return <div className="auth"><div className="card auth-card"><ErrorBox message="Não foi possível conectar ao servidor." onRetry={load} /></div></div>;
+    setUnauthorizedHandler(() => setAuth({ kind: 'signed-out' }));
+    const { data } = sb().auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') setAuth({ kind: 'signed-out' });
+    });
+    return () => data.subscription.unsubscribe();
+  }, [configured]);
+  if (!configured) return <ConfigPage onDone={() => setConfigured(true)} />;
+  if (failed) return <div className="auth"><div className="card auth-card"><ErrorBox message={failed || 'Não foi possível conectar ao servidor.'} onRetry={load} /></div></div>;
   if (!auth) return <Spinner />;
-  if (!auth.user) return <AuthPage signupAllowed={auth.signupAllowed} onAuth={(user) => setAuth({ user, signupAllowed: false })} />;
+  if (auth.kind === 'signed-out') return <AuthPage onDone={load} />;
+  if (auth.kind === 'no-household') return <OnboardingPage email={auth.email} suggestedName={auth.suggestedName} onDone={load} />;
   return (
     <ToastProvider>
       <StoreProvider>
         <EntryProvider>
-          <Shell user={auth.user} onLogout={async () => { await POST('/api/auth/logout').catch(() => {}); setAuth({ user: null, signupAllowed: false }); }} />
+          <Shell user={auth.user} onLogout={async () => { await sb().auth.signOut().catch(() => {}); setAuth({ kind: 'signed-out' }); }} />
         </EntryProvider>
       </StoreProvider>
     </ToastProvider>

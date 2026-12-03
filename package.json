@@ -3,32 +3,79 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Family finance management: people, accounts, cards, transfers, reports and settlements.",
+  "description": "Finanças da família: pessoas, contas, cartões, transferências, relatórios e acertos. React + Supabase; web (GitHub Pages/PWA) e desktop (Electron .exe).",
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "node scripts/dev.ts",
-    "dev:server": "node --watch --disable-warning=ExperimentalWarning server/index.ts",
-    "dev:client": "vite",
+    "dev": "vite",
+    "dev:local": "node scripts/dev-local.ts",
     "build": "tsc --noEmit -p . && vite build",
-    "start": "NODE_ENV=production node --disable-warning=ExperimentalWarning server/index.ts",
+    "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
-    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
-    "seed:demo": "node --disable-warning=ExperimentalWarning scripts/seed-demo.ts",
+    "test": "node --test tests/*.test.ts",
+    "test:db": "bash scripts/sql-reset.sh && node --test --test-concurrency=1 tests/db/*.test.ts",
     "test:e2e": "node scripts/e2e-ui.cjs",
-    "icons": "node scripts/make-icons.ts"
-  },
-  "dependencies": {
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "desktop": "electron .",
+    "dist:win": "electron-builder --win --publish never",
+    "icons": "node scripts/make-icons.ts",
+    "sql:bundle": "node scripts/bundle-sql.ts"
   },
   "devDependencies": {
+    "@supabase/supabase-js": "^2.120.0",
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vite": "^8.4.1"
-  }
+  },
+  "main": "desktop/main.cjs",
+  "build": {
+    "appId": "app.familia.financas",
+    "productName": "Finanças da Família",
+    "directories": {
+      "output": "release",
+      "buildResources": "desktop"
+    },
+    "files": [
+      "dist/**/*",
+      "desktop/main.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "desktop/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Finanças da Família",
+      "artifactName": "Financas-da-Familia-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "Financas-da-Familia-Portatil-${version}.${ext}"
+    }
+  },
+  "author": "Família"
 }

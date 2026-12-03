@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { GET, POST, PUT, DEL, ApiError } from '../lib/api.ts';
+import { GET, POST, PUT, DEL } from '../lib/api.ts';
+import { sb } from '../lib/supabase.ts';
+import { authError } from '../lib/auth.ts';
 import { useLoad, useStore } from '../lib/store.tsx';
 import { useToast } from '../lib/toast.tsx';
 import type { Category, User } from '../lib/types.ts';
@@ -12,10 +14,11 @@ export function SettingsPage({ user }: { user: User }) {
   const [kind, setKind] = useState<'expense' | 'income'>('expense');
   const [editing, setEditing] = useState<Category | null | 'new'>(null);
   const [del, setDel] = useState<Category | null>(null);
-  const members = useLoad(() => GET<{ id: number; name: string; email: string }[]>('/api/household/members'), []);
-  const [member, setMember] = useState({ name: '', email: '', password: '' });
-  const [mErr, setMErr] = useState<Record<string, string>>({});
-  const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
+  const members = useLoad(() => GET<{ members: { name: string; email: string; isMe: boolean }[] }>('/api/household').then((r) => r.members), []);
+  const [invite, setInvite] = useState<string | null>(null);
+  const [mErr, setMErr] = useState<string | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const [pw, setPw] = useState({ newPassword: '', confirm: '' });
   const [pwErr, setPwErr] = useState<string | null>(null);
   const cats = store.categories.filter((c) => c.kind === kind);
 
@@ -39,30 +42,35 @@ export function SettingsPage({ user }: { user: User }) {
         <div className="stack">
           <Card title="Acessos da família">
             {!members.data ? <Spinner /> : (
-              <ul className="list">{members.data.map((m) => <li key={m.id} className="list-row"><div className="grow"><div className="title">{m.name}</div><div className="sub">{m.email}</div></div>{m.id === user.id && <Badge tone="info">você</Badge>}</li>)}</ul>
+              <ul className="list">{members.data.map((m) => <li key={m.email} className="list-row"><div className="grow"><div className="title">{m.name}</div><div className="sub">{m.email}</div></div>{m.isMe && <Badge tone="info">você</Badge>}</li>)}</ul>
             )}
-            <form className="form-grid" style={{ marginTop: 12 }} onSubmit={async (e) => {
-              e.preventDefault();
-              try { await POST('/api/household/members', member); setMember({ name: '', email: '', password: '' }); setMErr({}); members.reload(); toast('success', 'Acesso criado'); }
-              catch (err) { setMErr(err instanceof ApiError ? { ...err.fields, _: err.message } : { _: 'Erro' }); }
-            }}>
-              <div className="form-section">Convidar membro (novo login)</div>
-              {mErr._ && <div style={{ gridColumn: '1/-1' }}><ErrorBox message={mErr._} /></div>}
-              <Field label="Nome" error={mErr.name}>{(id) => <input id={id} className="input" value={member.name} onChange={(e) => setMember({ ...member, name: e.target.value })} />}</Field>
-              <Field label="E-mail" error={mErr.email}>{(id) => <input id={id} className="input" type="email" value={member.email} onChange={(e) => setMember({ ...member, email: e.target.value })} />}</Field>
-              <Field label="Senha inicial" error={mErr.password}>{(id) => <input id={id} className="input" type="password" autoComplete="new-password" value={member.password} onChange={(e) => setMember({ ...member, password: e.target.value })} />}</Field>
-              <div className="field" style={{ justifyContent: 'flex-end' }}><Button type="submit" variant="primary">Criar acesso</Button></div>
-            </form>
+            <div className="stack" style={{ marginTop: 12, gap: 10 }}>
+              <div className="form-section">Convidar membro</div>
+              <p className="sub" style={{ margin: 0 }}>A pessoa cria a própria conta no app e, na tela "Espaço da família", escolhe "Tenho um convite" e digita o código. Vale por 7 dias e para um uso.</p>
+              {mErr && <ErrorBox message={mErr} />}
+              {invite && <div className="invite-code" aria-label="Código de convite">{invite}</div>}
+              <div className="row">
+                <Button variant="primary" icon="plus" loading={inviting} onClick={async () => {
+                  setInviting(true); setMErr(null);
+                  try { setInvite(await POST<string>('/api/household/invites')); } catch (err) { setMErr((err as Error).message); }
+                  setInviting(false);
+                }}>{invite ? 'Gerar outro código' : 'Gerar código de convite'}</Button>
+                {invite && navigator.clipboard && <Button onClick={() => navigator.clipboard.writeText(invite).then(() => toast('success', 'Código copiado'))}>Copiar</Button>}
+              </div>
+            </div>
           </Card>
           <Card title="Alterar senha">
             <form className="form-grid" onSubmit={async (e) => {
               e.preventDefault();
-              try { await POST('/api/auth/password', pw); setPw({ currentPassword: '', newPassword: '' }); setPwErr(null); toast('success', 'Senha alterada'); }
-              catch (err) { setPwErr((err as Error).message); }
+              if (pw.newPassword.length < 8) { setPwErr('A nova senha precisa de pelo menos 8 caracteres'); return; }
+              if (pw.newPassword !== pw.confirm) { setPwErr('As senhas não conferem'); return; }
+              const { error } = await sb().auth.updateUser({ password: pw.newPassword });
+              if (error) { setPwErr(authError(error).message); return; }
+              setPw({ newPassword: '', confirm: '' }); setPwErr(null); toast('success', 'Senha alterada');
             }}>
               {pwErr && <div style={{ gridColumn: '1/-1' }}><ErrorBox message={pwErr} /></div>}
-              <Field label="Senha atual">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />}</Field>
               <Field label="Nova senha" hint="Mínimo de 8 caracteres">{(id) => <input id={id} className="input" type="password" autoComplete="new-password" value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} />}</Field>
+              <Field label="Confirmar nova senha">{(id) => <input id={id} className="input" type="password" autoComplete="new-password" value={pw.confirm} onChange={(e) => setPw({ ...pw, confirm: e.target.value })} />}</Field>
               <div style={{ gridColumn: '1/-1' }}><Button type="submit">Alterar senha</Button></div>
             </form>
           </Card>

@@ -1,18 +1,35 @@
 /**
  * UI end-to-end walkthrough of the acceptance scenario (Grasielli / mother) on a fresh database.
- * Requires a production build (npm run build) and Playwright (preinstalled globally in the dev container).
+ * Stack under test: the production build (dist/) + the SQL migrations, served through the local
+ * Supabase stand-in (scripts/local-supabase.ts) on a local Postgres.
+ * Requires: npm run build, a local Postgres (see scripts/sql-reset.sh) and Playwright (global install).
  * Usage: npm run test:e2e
  */
-const { spawn } = require('node:child_process');
-const { mkdtempSync } = require('node:fs');
-const { join } = require('node:path');
+const { spawn, execFileSync, execSync } = require('node:child_process');
+const { mkdtempSync, readFileSync, existsSync } = require('node:fs');
+const { join, extname, normalize } = require('node:path');
+const http = require('node:http');
 const os = require('node:os');
-const PW = process.env.PW || require('node:child_process').execSync('npm root -g').toString().trim() + '/playwright';
+const PW = process.env.PW || execSync('npm root -g').toString().trim() + '/playwright';
 const { chromium } = require(PW);
+const assert = require('node:assert/strict');
 const SP = mkdtempSync(join(os.tmpdir(), 'ff-e2e-'));
 const B = 'http://localhost:3199';
-const server = spawn('node', ['--disable-warning=ExperimentalWarning', 'server/index.ts'], { env: { ...process.env, NODE_ENV: 'production', COOKIE_SECURE: 'false', PORT: '3199', DATABASE_FILE: join(SP, 'e2e.db') }, stdio: 'ignore' });
-const assert = require('node:assert/strict');
+const SUPA = 'http://localhost:54399';
+
+execFileSync('bash', ['scripts/sql-reset.sh'], { stdio: 'ignore' });
+const supa = spawn(process.execPath, ['scripts/local-supabase.ts'], { env: { ...process.env, PORT: '54399' }, stdio: 'inherit' });
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const web = http.createServer((req, res) => {
+  let p = normalize(decodeURIComponent(new URL(req.url, B).pathname)).replace(/^(\.\.[/\\])+/, '');
+  if (p === '/') p = '/index.html';
+  const f = join(__dirname, '..', 'dist', p);
+  if (!existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream' });
+  res.end(readFileSync(f));
+}).listen(3199);
+const stop = () => { supa.kill(); web.close(); };
+
 (async () => {
   await new Promise((r) => setTimeout(r, 1200));
   const browser = await chromium.launch();
@@ -25,10 +42,25 @@ const assert = require('node:assert/strict');
   const save = async (name = 'Salvar') => { await sheet().locator('.sheet-foot').getByRole('button', { name }).click(); await page.waitForSelector('.sheet', { state: 'detached' }); };
 
   await page.goto(B);
+  // first run: connect to "Supabase" (bad key rejected first)
+  await page.getByLabel('Project URL').fill('nota-url');
+  await page.getByLabel('Chave anon public').fill('local-development-anon-key');
+  await page.getByRole('button', { name: 'Conectar' }).click();
+  await page.getByText('URL inválida').waitFor();
+  await page.getByLabel('Project URL').fill(SUPA);
+  await page.getByRole('button', { name: 'Conectar' }).click();
+  // sign up
+  await page.getByRole('button', { name: 'Criar uma nova conta' }).click();
   await page.getByLabel('Seu nome').fill('Grasielli');
   await page.getByLabel('E-mail').fill('g@familia.app');
   await page.getByLabel('Senha').fill('segredo123');
   await page.getByRole('button', { name: 'Criar conta' }).click();
+  // onboarding: create the family space
+  await page.getByLabel('Nome da família (opcional)').fill('Família Teste');
+  await page.getByRole('button', { name: 'Criar espaço da família' }).click();
+  await page.waitForSelector('.main');
+  // a session survives reload
+  await page.reload();
   await page.waitForSelector('.main');
 
   // 1. people
@@ -92,6 +124,16 @@ const assert = require('node:assert/strict');
   await page.waitForTimeout(600);
   const owed = await page.locator('.flow-arrow b').allTextContents();
   await page.screenshot({ path: SP + '/e2e-acertos.png', fullPage: true });
+  // invite code for a second family member
+  await page.goto(B + '/#/ajustes');
+  await page.getByRole('button', { name: 'Gerar código de convite' }).click();
+  const code = (await page.getByLabel('Código de convite').textContent()).trim();
+  if (!/^[A-Z0-9]{8}$/.test(code)) errors.push('bad invite code ' + code);
+  // phone layout smoke check
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(B + '/#/painel');
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: SP + '/e2e-iphone.png' });
   await browser.close();
   const norm = (a) => a.map((t) => t.replace(/\s/g, ' ').trim());
   [balances, stats, owed].forEach((a) => a.splice(0, a.length, ...norm(a)));
@@ -100,5 +142,5 @@ const assert = require('node:assert/strict');
   assert.deepEqual(stats, ['R$ 5.000,00', 'R$ 0,00', 'R$ 5.000,00', '-R$ 5.000,00'], 'balance, income, expense, result');
   assert.deepEqual(owed, ['R$ 5.000,00'], 'mother owes Grasielli 5.000 (funded once)');
   console.log('E2E OK — screenshots in ' + SP);
-  server.kill();
-})().catch((e) => { console.error('FAIL', e.message); server.kill(); process.exit(1); });
+  stop();
+})().catch((e) => { console.error('FAIL', e.message); stop(); process.exit(1); });
