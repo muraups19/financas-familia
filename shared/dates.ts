@@ -74,7 +74,9 @@ const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
 
 export function monthLabel(key: string, long = false): string {
   const [y, m] = key.split('-').map(Number);
-  return long ? `${MONTHS_LONG[m - 1]} de ${y}` : `${MONTHS_SHORT[m - 1]}/${String(y).slice(2)}`;
+  if (!long) return `${MONTHS_SHORT[m - 1]}/${String(y).slice(2)}`;
+  const name = MONTHS_LONG[m - 1];
+  return `${name[0].toUpperCase()}${name.slice(1)} de ${y}`;
 }
 
 export function monthName(m1: number, long = true): string {

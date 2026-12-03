@@ -15,7 +15,9 @@
     "start": "NODE_ENV=production node --disable-warning=ExperimentalWarning server/index.ts",
     "typecheck": "tsc --noEmit -p .",
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.ts",
-    "seed:demo": "node --disable-warning=ExperimentalWarning scripts/seed-demo.ts"
+    "seed:demo": "node --disable-warning=ExperimentalWarning scripts/seed-demo.ts",
+    "test:e2e": "node scripts/e2e-ui.cjs",
+    "icons": "node scripts/make-icons.ts"
   },
   "dependencies": {
     "react": "^19.3.1",
